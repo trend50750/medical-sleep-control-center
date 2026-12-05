@@ -24,7 +24,16 @@ This record covers the interactive synthetic-data prototype, not production inte
 - All main routes reviewed at 390px width; no document horizontal overflow or broken product images observed.
 - Browser error/warning log empty during integrated workflow review.
 
-## Boundaries
+## Published build
+
+- Public demo: https://trend50750.github.io/medical-sleep-control-center/
+- Repository: https://github.com/trend50750/medical-sleep-control-center
+- GitHub Actions run 47571455699 succeeded for application/assets commit `82176b11472e8d8320c49004e38182adbc9bc55d`, including tests, production build and Pages deployment.
+- Live login and 30-day overview verified: 90 orders, 95,355 net sales and 27,704 advertising spend.
+- Live 7-day TikTok/messages filtering verified: one campaign, 918 spend, 102 conversations.
+- All nine images rendered on the live overview; browser error/warning log was empty.
+
+## Production boundaries
 
 - Browser-local session is a demonstration and does not protect private data.
 - No ad account, order system, email, payment, logistics or AI service is connected.
