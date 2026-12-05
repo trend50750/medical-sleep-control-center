@@ -146,14 +146,27 @@ final class MSCC_Google {
 
     private static function base64url($value) { return rtrim(strtr(base64_encode($value), '+/', '-_'), '='); }
 
-    private static function assertion($service) {
+    private static function assertion($service, $scope = self::SCOPE) {
         $now = time();
         $header = array('alg' => 'RS256', 'typ' => 'JWT', 'kid' => $service['private_key_id']);
         // No sub: the service account has direct Google Ads access; no domain-wide delegation.
-        $claims = array('iss' => $service['client_email'], 'scope' => self::SCOPE, 'aud' => self::TOKEN_URL, 'iat' => $now, 'exp' => $now + 300);
+        $claims = array('iss' => $service['client_email'], 'scope' => $scope, 'aud' => self::TOKEN_URL, 'iat' => $now, 'exp' => $now + 300);
         $input = self::base64url(wp_json_encode($header)) . '.' . self::base64url(wp_json_encode($claims)); $signature = '';
         if (!openssl_sign($input, $signature, $service['private_key'], OPENSSL_ALGO_SHA256)) { throw new RuntimeException('JWT signing failed.'); }
         return $input . '.' . self::base64url($signature);
+    }
+
+    /** Request-local token for the two fixed read-only SEO APIs. Never returns a private key. */
+    public static function readonly_access_token($purpose, &$context) {
+        if ($purpose !== 'seo') { return array('failure' => 'permission_required'); }
+        $record = get_option(self::OPTION, null);
+        if (!is_array($record)) { return array('failure' => 'not_configured'); }
+        try {
+            $credentials = self::credentials($record);
+            $context['customer'] = $credentials['customer'];
+            $assertion = self::assertion($credentials['service'], 'https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/analytics.readonly');
+            return self::oauth($context, $assertion);
+        } catch (Throwable $error) { return array('failure' => 'reauthorization_required'); }
     }
 
     private static function envelope($from, $to) {

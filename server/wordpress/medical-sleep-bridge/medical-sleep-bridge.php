@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Medical Sleep Read-only Bridge
  * Description: Restricted, short-lived read-only access for the Medical Sleep dashboard. No customer contact data is returned.
- * Version: 0.3.0
+ * Version: 0.4.0
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: Medical Sleep
@@ -11,6 +11,7 @@ if (!defined('ABSPATH')) { exit; }
 require_once __DIR__ . '/includes/class-mscc-protocol.php';
 require_once __DIR__ . '/includes/class-mscc-meta.php';
 require_once __DIR__ . '/includes/class-mscc-google.php';
+require_once __DIR__ . '/includes/class-mscc-seo.php';
 
 final class MSCC_Bridge {
     const NAMESPACE = 'mscc/v1';
@@ -60,6 +61,7 @@ final class MSCC_Bridge {
     public static function routes() {
         MSCC_Meta::register_routes();
         MSCC_Google::register_routes();
+        MSCC_SEO::register_routes();
         register_rest_route(self::NAMESPACE, '/health', array('methods' => 'GET', 'callback' => array(__CLASS__, 'health'), 'permission_callback' => '__return_true'));
         register_rest_route(self::NAMESPACE, '/token', array('methods' => 'POST', 'callback' => array(__CLASS__, 'token'), 'permission_callback' => array(__CLASS__, 'origin_permission')));
         foreach (array('summary', 'orders', 'products') as $resource) {
@@ -185,6 +187,7 @@ final class MSCC_Bridge {
             // A connection added after rendering consent must not silently expand that grant.
             $google_read = $google_configured && isset($_POST['google_read']) && $_POST['google_read'] === '1';
             $payload = array('user_id' => $user->ID, 'session_hash' => hash('sha256', $session_token), 'password_fingerprint' => wp_hash($user->user_pass, 'auth'), 'challenge' => $input['code_challenge'], 'client_id' => MSCC_Protocol::CLIENT, 'redirect_uri' => MSCC_Protocol::REDIRECT, 'meta_read' => true, 'google_read' => $google_read);
+            $payload['seo_read'] = isset($_POST['seo_read']) && $_POST['seo_read'] === '1';
             if (!self::binding_valid($payload)) { wp_die('The login session is no longer valid.', 'Access denied', array('response' => 403)); }
             $code = self::save_secret('code', $payload, self::CODE_TTL);
             if (is_wp_error($code)) { wp_die('Authorization storage is unavailable.', 'Connection unavailable', array('response' => 503)); }
@@ -192,8 +195,10 @@ final class MSCC_Bridge {
         }
         echo '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ربط ميديكال سليب</title><style>body{font:18px/1.8 system-ui;background:#f2f5f4;color:#183d3d;padding:32px}main{max-width:650px;margin:auto;background:white;padding:28px;border-radius:18px}button{font:inherit;padding:10px 18px;margin:8px;border-radius:8px;cursor:pointer}</style><main><h1>ربط لوحة ميديكال سليب</h1><p>السماح للوحة بقراءة إحصاءات الطلبات وقيمها وحالاتها وبيانات المنتجات والمخزون لمدة 10 دقائق.</p><p>لا تتضمن البيانات أسماء العملاء أو هواتفهم أو عناوينهم. هذا الربط لا يتيح تعديل المتجر أو الطلبات.</p><p>يشمل التفويض قراءة تقارير Meta للحساب الذي يربطه المسؤول على هذا الخادم، إن كان مفعّلًا. لا يسمح بتعديل الإعلانات أو الميزانيات.</p>';
         if ($google_configured) { echo '<p>يشمل التفويض أيضاً قراءة تقارير Google Ads للحساب المربوط على هذا الخادم لمدة الجلسة نفسها. التحويلات من إسناد Google وليست إيرادات المتجر المؤكدة. لا يسمح بتعديل الحملات أو الميزانيات.</p>'; }
+        echo '<p>يشمل التفويض قراءة المقالات المنشورة وإعداداتها التحريرية، وتقارير Search Console وGA4 الأورجانيك للخصائص التي يربطها المسؤول. لا يتيح تعديل المقالات أو إعدادات SEO ولا إضافة كود تتبع.</p>';
         echo '<p dir="ltr">' . esc_html(MSCC_Protocol::REDIRECT) . '</p><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="mscc_authorize">';
         if ($google_configured) { echo '<input type="hidden" name="google_read" value="1">'; }
+        echo '<input type="hidden" name="seo_read" value="1">';
         wp_nonce_field('mscc_authorize');
         foreach ($input as $key => $value) { echo '<input type="hidden" name="' . esc_attr($key) . '" value="' . esc_attr($value) . '">'; }
         echo '<button type="submit" name="approve" value="1">السماح بالقراءة</button><button type="submit" name="deny" value="1">إلغاء</button></form></main></html>'; exit;
@@ -236,6 +241,7 @@ final class MSCC_Bridge {
         if (!self::rate_limit('read:' . hash('sha256', $secret), 60, 60)) { return self::error('mscc_rate', 'Too many dashboard requests.', 429); }
         if (!function_exists('wc_get_orders')) { return self::error('mscc_woocommerce', 'WooCommerce is unavailable.', 503); }
         self::$principal = array('hash' => hash('sha256', $secret), 'user_id' => (int) $payload['user_id'], 'meta_read' => isset($payload['meta_read']) && $payload['meta_read'] === true, 'google_read' => isset($payload['google_read']) && $payload['google_read'] === true);
+        self::$principal['seo_read'] = isset($payload['seo_read']) && $payload['seo_read'] === true;
         return true;
     }
 
@@ -249,6 +255,12 @@ final class MSCC_Bridge {
         $allowed = self::permission($request);
         if (is_wp_error($allowed)) { return $allowed; }
         return !empty(self::$principal['google_read']) ? true : self::error('mscc_scope', 'Reconnect to approve Google Ads reporting access.', 403);
+    }
+
+    public static function seo_permission($request) {
+        $allowed = self::permission($request);
+        if (is_wp_error($allowed)) { return $allowed; }
+        return !empty(self::$principal['seo_read']) ? true : self::error('mscc_scope', 'Reconnect to approve SEO reporting access.', 403);
     }
 
     public static function revoke($request) {
@@ -358,6 +370,7 @@ final class MSCC_Bridge {
         echo '</form>';
         MSCC_Meta::render_settings();
         MSCC_Google::render_settings();
+        MSCC_SEO::render_settings();
         echo '</div>';
     }
 
@@ -375,3 +388,4 @@ register_deactivation_hook(__FILE__, array('MSCC_Bridge', 'deactivate'));
 MSCC_Bridge::boot();
 MSCC_Meta::boot();
 MSCC_Google::boot();
+MSCC_SEO::boot();

@@ -7,6 +7,10 @@ import {parseMetaSummary} from './meta';
 import type {MetaSummary} from './meta';
 import {parseGoogleSummary} from './google';
 import type {GoogleSummary} from './google';
+import {parseSeoReport,seoViews} from './seo';
+import type {SeoReport,SeoView} from './seo';
+import {parseSnapSummary} from './snap';
+import type {SnapSummary} from './snap';
 
 type RecordValue=Record<string,unknown>;
 function record(value:unknown):RecordValue {if(!value||typeof value!=='object'||Array.isArray(value))throw new LiveError('invalid_response');return value as RecordValue}
@@ -104,6 +108,15 @@ export class LiveClient {
   async metaSummary(range:LiveRange,signal?:AbortSignal):Promise<MetaSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseMetaSummary(await this.get(`/meta/summary?${new URLSearchParams({...range})}`,signal));this.assertRange(data.date_range,range);return data}
   async googleSummary(range:LiveRange,signal?:AbortSignal):Promise<GoogleSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseGoogleSummary(await this.get(`/google/summary?${new URLSearchParams({...range})}`,signal));this.assertRange(data.date_range,range);return data}
   private assertRange(actual:LiveRange,requested:LiveRange):void {if(actual.from!==requested.from||actual.to!==requested.to)throw new LiveError('invalid_response')}
+  async snapSummary(range:LiveRange,signal?:AbortSignal):Promise<SnapSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseSnapSummary(await this.get(`/snap/summary?${new URLSearchParams({...range})}`,signal));this.assertRange(data.date_range,range);return data}
+  async seoReport(view:SeoView,range:LiveRange,page=1,signal?:AbortSignal):Promise<SeoReport> {
+    if(!seoViews.some(v=>v.id===view)||validateRange(range)||!Number.isSafeInteger(page)||page<1||page>9999)throw new LiveError('bad_request');
+    const [endpoint,kind]=view.split(':');
+    const params=new URLSearchParams(view==='articles'?{page:String(page)}:{...range,[endpoint==='search'?'dimension':'report']:kind});
+    const data=parseSeoReport(await this.get(`/seo/${endpoint}?${params}`,signal),view);
+    if(view!=='articles'&&(data.from!==range.from||data.to!==range.to))throw new LiveError('invalid_response');
+    return data;
+  }
   async disconnect():Promise<boolean> {
     const credential=this.token;this.clear();
     if(!credential)return true;

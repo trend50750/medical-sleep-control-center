@@ -28,7 +28,7 @@ The plugin was installed and activated on WordPress. A browser redirect issue wa
 
 ## Remaining validation
 
-Google Ads source/UI and service-account configuration are ready for live testing; the project approval alone does not establish account access. Google still needs a genuine credential upload, direct service-account Read-only permission, an authenticated report, and source reconciliation before it can be described as connected. Meta's independent numerical reconciliation against Ads Manager remains pending. Social, TikTok, Snapchat, mail and Sheets data are not connected. Product variants, fulfillment tracking and financial settlement are outside this first slice. Do not treat public demo credentials or synthetic figures as evidence of access.
+Google Ads passed the live checks recorded below. SEO code is ready for authorized installation and service-account access, but the dashboard SEO round trip is not yet verified. Meta's independent numerical reconciliation against Ads Manager remains pending. Social, TikTok, Snapchat, mail and Sheets data are not connected. Product variants, fulfillment tracking and financial settlement are outside this first slice. Do not treat public demo credentials or synthetic figures as evidence of access.
 
 After activation, verify protected endpoint denial without a bearer, successful PKCE exchange, CORS/no-store headers, source reconciliation for a bounded date range, pagination and actual revocation. Record outcomes without committing private records, tokens or account snapshots.
 
@@ -42,3 +42,15 @@ The published frontend at commit `d468ed9` passed [deployment run 47578750320](h
 - The custom date controls were retested after the input-event fix. The displayed and reported period changed to 30 November–5 December 2026.
 - This establishes successful authorized report retrieval and working period selection. It does not yet establish that individual metric values match an independently configured Ads Manager report.
 - No private amounts, account identifiers, tokens or live report snapshots were committed to the repository.
+
+## Verified live — Google Ads
+
+On the published Google integration, the administrator uploaded the service key into encrypted WordPress storage and granted the service account Read-only Google Ads access. A fresh dashboard grant loaded the expected account and 32 campaign rows. The custom date filter worked. For 1–6 December 2026, the source UI and dashboard agreed on conversions, ROAS and average CPC at the displayed precision; source spend was rounded to thousands, so an exact monetary comparison was not claimed. No private report snapshots are committed.
+
+## SEO preparation — version 0.4.0
+
+Ten report views cover Search Console totals, queries, pages, dates, countries and devices; GA4 Organic Search totals, landing pages and products; and published WordPress articles with editorial suggestions. Each view identifies its source, date basis, unavailable state, row coverage and measurement limitations. External queries are fixed to Google read-only reporting endpoints. The encrypted service key remains server-side. Existing bearer grants do not gain SEO access automatically.
+
+Fresh automated checks: 118 frontend tests and production build passed; PHP protocol 50, bridge 80, Meta 68, Google 99 and SEO 30 assertions passed. SEO tests cover missing configuration, scopes, request bounds, hostname/channel filters, privacy-safe links, incompatible metrics, provider errors, missing rows and public-only article inventory. They do not prove live access. The unconnected Snap implementation remains an undeployed draft.
+
+Rank Math was reauthorized on the correct Google account. Its Medical Sleep GA4 account/property/stream were saved; connection tests reported Search Console and Analytics connected, and Search Console showed the site with historical reports and verified ownership. The dashboard uses its own read-only service identity and needs separate authorization. No additional tracking script was installed.

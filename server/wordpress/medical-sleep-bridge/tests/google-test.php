@@ -118,4 +118,10 @@ $result=summary(array(response(array('error'=>'rate-limit'),429)));verify($resul
 $result=summary(array(array('status'=>302,'body'=>'{"redirect":"https://attacker.example"}')));verify(count($calls)===1 && !$result['connection']['connected'],'Redirect not followed');
 $result=summary(array(response(array('access_token'=>"synthetic-token-with-newline\r\nX-Leak: yes",'token_type'=>'Bearer','expires_in'=>3600))));verify(count($calls)===1 && $result['coverage']['reason']==='invalid_provider_response','OAuth header injection prevented');
 $result=summary(array(new WP_Error('http_failure','sensitive-diagnostics')));verify($result['coverage']['reason']==='provider_unavailable' && strpos(json_encode($result),'sensitive')===false,'Transport errors redacted');
+configured();$calls=array();$queue=array(oauth());$ctx=array('deadline'=>microtime(true)+12,'requests'=>0);
+$seo_token=MSCC_Google::readonly_access_token('seo',$ctx);
+verify(isset($seo_token['access_token']) && !isset($seo_token['private_key'],$seo_token['service']),'SEO helper exposes only request-local access token');
+parse_str($calls[0]['args']['body'],$seo_form);$seo_jwt=explode('.',$seo_form['assertion']);$seo_claims=json_decode(decode64($seo_jwt[1]),true);
+verify($seo_claims['scope']==='https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/analytics.readonly' && !isset($seo_claims['sub']),'SEO JWT fixed read-only scopes, no impersonation');
+verify(MSCC_Google::readonly_access_token('admin',$ctx)['failure']==='permission_required' && count($calls)===1,'Unlisted token purpose fails before network');
 echo "Google tests: $passed assertions passed.\n";

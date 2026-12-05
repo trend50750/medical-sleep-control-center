@@ -80,7 +80,8 @@ function verify($condition,$message) { global $passed; if(!$condition){throw new
 function status_is($response,$status) { return $response instanceof WP_Error && $response->data['status']===$status; }
 
 MSCC_Bridge::routes();
-verify(count($registered)===8,'Exactly eight endpoint routes including Meta and Google');
+verify(count($registered)===11,'Eleven endpoint routes including SEO');
+foreach(array('search','analytics','articles') as $r){verify($registered['/seo/'.$r]['methods']==='GET' && $registered['/seo/'.$r]['permission_callback']===array('MSCC_Bridge','seo_permission'),'SEO endpoints require explicit read grant');}
 foreach(array('/summary','/orders','/products') as $route){verify($registered[$route]['methods']==='GET','Data endpoints GET-only');verify($registered[$route]['permission_callback']===array('MSCC_Bridge','permission'),'Data endpoints authenticated');}
 verify($registered['/revoke']['methods']==='POST','Revocation POST-only');
 verify($registered['/meta/summary']['methods']==='GET' && $registered['/meta/summary']['permission_callback']===array('MSCC_Bridge','meta_permission'),'Meta GET requires explicit Meta grant');
@@ -112,6 +113,7 @@ verify(is_array($new_exchange) && isset($new_exchange['access_token']),'New expl
 $new_headers=$headers+array('authorization'=>'Bearer '.$new_exchange['access_token']);
 verify(MSCC_Bridge::meta_permission(new Request(array(),$new_headers))===true,'New bearer with explicit meta_read grant can read Meta');
 verify(status_is(MSCC_Bridge::google_permission(new Request(array(),$new_headers)),403),'Existing Meta bearer cannot silently gain Google access');
+verify(status_is(MSCC_Bridge::seo_permission(new Request(array(),$new_headers)),403),'Existing bearer cannot silently gain SEO access');
 MSCC_Bridge::permission(new Request(array(),$new_headers));
 MSCC_Bridge::revoke(new Request(array(),$new_headers));
 verify(status_is(MSCC_Bridge::meta_permission(new Request(array(),$new_headers)),401),'Explicitly revoked Meta bearer is denied');
@@ -124,11 +126,13 @@ verify(strpos($consent,'Google Ads')===false && strpos($consent,'name="google_re
 $options[MSCC_Google::OPTION]=array('version'=>1);
 ob_start();try{MSCC_Bridge::authorize();}catch(FormCaptured $e){}$consent=ob_get_clean();$capture_form=false;
 verify(strpos($consent,'Google Ads')!==false && strpos($consent,'name="google_read" value="1"')!==false,'Configured Google connection disclosed with explicit submitted grant');
+verify(strpos($consent,'Search Console')!==false && strpos($consent,'name="seo_read" value="1"')!==false,'SEO consent visible and explicit');
 $saved_auth_sessions=$sessions;$sessions[hash('sha256',wp_get_session_token())]=array('expiration'=>time()+3600);
 foreach(array(array(false,'1',false),array(true,null,false),array(true,'1',true)) as $case){
     list($configured,$submitted,$expected)=$case;
     if($configured){$options[MSCC_Google::OPTION]=array('version'=>1);}else{unset($options[MSCC_Google::OPTION]);}
     $_SERVER['REQUEST_METHOD']='POST';$_POST=$authorize_params+array('approve'=>'1');if($submitted!==null){$_POST['google_read']=$submitted;}
+    if($expected){$_POST['seo_read']='1';}
     $redirect=null;try{MSCC_Bridge::authorize();}catch(Redirected $e){$redirect=$e->getMessage();}
     verify(is_string($redirect),'Consented authorization emits a one-time code');
     $fragment=parse_url($redirect,PHP_URL_FRAGMENT);parse_str(substr($fragment,strpos($fragment,'?')+1),$callback);
@@ -139,6 +143,8 @@ foreach(array(array(false,'1',false),array(true,null,false),array(true,'1',true)
     $google_headers=$headers+array('authorization'=>'Bearer '.$google_exchange['access_token']);
     $google_allowed=MSCC_Bridge::google_permission(new Request(array(),$google_headers));
     verify($expected ? $google_allowed===true : status_is($google_allowed,403),'Google grant preserved exactly across code exchange');
+    $seo_allowed=MSCC_Bridge::seo_permission(new Request(array(),$google_headers));
+    verify($expected ? $seo_allowed===true : status_is($seo_allowed,403),'SEO marker required and preserved across exchange');
     if($expected){
         $google_key=hash('sha256',$google_exchange['access_token']);$google_payload=json_decode($wpdb->rows[$google_key]['payload'],true);$google_payload['google_read']='true';$wpdb->rows[$google_key]['payload']=json_encode($google_payload);
         verify(status_is(MSCC_Bridge::google_permission(new Request(array(),$google_headers)),403),'Truthy string cannot substitute for boolean Google grant');

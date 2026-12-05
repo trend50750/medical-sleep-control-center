@@ -38,10 +38,12 @@ jobs:
           php -l server/wordpress/medical-sleep-bridge/includes/class-mscc-protocol.php
           php -l server/wordpress/medical-sleep-bridge/includes/class-mscc-meta.php
           php -l server/wordpress/medical-sleep-bridge/includes/class-mscc-google.php
+          php -l server/wordpress/medical-sleep-bridge/includes/class-mscc-seo.php
           php server/wordpress/medical-sleep-bridge/tests/protocol-test.php
           php server/wordpress/medical-sleep-bridge/tests/bridge-test.php
           php server/wordpress/medical-sleep-bridge/tests/meta-test.php
           php server/wordpress/medical-sleep-bridge/tests/google-test.php
+          php server/wordpress/medical-sleep-bridge/tests/seo-test.php
       - name: Build and type check
         run: npm run build
       - name: Configure Pages
