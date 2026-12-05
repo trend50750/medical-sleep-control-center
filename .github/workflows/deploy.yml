@@ -1,4 +1,4 @@
-name: Verify and publish Medical Sleep demo
+name: Verify and publish Medical Sleep dashboard
 
 on:
   push:
@@ -32,6 +32,12 @@ jobs:
         run: npm ci
       - name: Verify data calculations
         run: npm test
+      - name: Verify WordPress bridge
+        run: |
+          php -l server/wordpress/medical-sleep-bridge/medical-sleep-bridge.php
+          php -l server/wordpress/medical-sleep-bridge/includes/class-mscc-protocol.php
+          php server/wordpress/medical-sleep-bridge/tests/protocol-test.php
+          php server/wordpress/medical-sleep-bridge/tests/bridge-test.php
       - name: Build and type check
         run: npm run build
       - name: Configure Pages
