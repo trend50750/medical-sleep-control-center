@@ -63,9 +63,10 @@ function verify($condition,$message) { global $passed; if(!$condition){throw new
 function status_is($response,$status) { return $response instanceof WP_Error && $response->data['status']===$status; }
 
 MSCC_Bridge::routes();
-verify(count($registered)===6,'Exactly six endpoint routes');
+verify(count($registered)===7,'Exactly seven endpoint routes including Meta');
 foreach(array('/summary','/orders','/products') as $route){verify($registered[$route]['methods']==='GET','Data endpoints GET-only');verify($registered[$route]['permission_callback']===array('MSCC_Bridge','permission'),'Data endpoints authenticated');}
 verify($registered['/revoke']['methods']==='POST','Revocation POST-only');
+verify($registered['/meta/summary']['methods']==='GET' && $registered['/meta/summary']['permission_callback']===array('MSCC_Bridge','meta_permission'),'Meta GET requires explicit Meta grant');
 verify(status_is(MSCC_Bridge::permission(new Request()),403),'Missing origin denied');
 $headers=array('origin'=>MSCC_Protocol::ORIGIN);
 verify(status_is(MSCC_Bridge::permission(new Request(array(),$headers)),401),'No bearer denied');
@@ -84,6 +85,15 @@ verify(status_is(MSCC_Bridge::token(new Request($body,$headers)),401),'Code repl
 verify(strpos(json_encode($wpdb->rows),$exchange['access_token'])===false,'Opaque bearer is not stored in plaintext');
 $token_headers=$headers+array('authorization'=>'Bearer '.$exchange['access_token']);
 verify(MSCC_Bridge::permission(new Request(array(),$token_headers))===true,'Current admin session allowed');
+verify(status_is(MSCC_Bridge::meta_permission(new Request(array(),$token_headers)),403),'Existing Woo-only bearer cannot silently gain Meta access');
+$new_code=MSCC_Protocol::opaque_secret();$new_key=hash('sha256',$new_code);$new_payload=$payload;$new_payload['meta_read']=true;
+$wpdb->rows[$new_key]=array('key_hash'=>$new_key,'kind'=>'code','payload'=>json_encode($new_payload),'expires_at'=>time()+60);
+$new_body=$body;$new_body['code']=$new_code;$new_exchange=MSCC_Bridge::token(new Request($new_body,$headers));
+verify(is_array($new_exchange) && isset($new_exchange['access_token']),'New explicitly consented grant exchanges successfully');
+$new_headers=$headers+array('authorization'=>'Bearer '.$new_exchange['access_token']);
+verify(MSCC_Bridge::meta_permission(new Request(array(),$new_headers))===true,'New bearer with explicit meta_read grant can read Meta');
+MSCC_Bridge::revoke(new Request(array(),$new_headers));
+verify(status_is(MSCC_Bridge::meta_permission(new Request(array(),$new_headers)),401),'Explicitly revoked Meta bearer is denied');
 $saved_sessions=$sessions;$sessions=array();verify(status_is(MSCC_Bridge::permission(new Request(array(),$token_headers)),401),'WordPress logout/session destruction revokes token');$sessions=$saved_sessions;
 $user->user_pass='changed-password-hash';verify(status_is(MSCC_Bridge::permission(new Request(array(),$token_headers)),401),'Password change revokes token');$user->user_pass='synthetic-password-hash';
 $capability=false;verify(status_is(MSCC_Bridge::permission(new Request(array(),$token_headers)),401),'Capability loss revokes access');$capability=true;

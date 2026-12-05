@@ -3,6 +3,8 @@ import type {AuthorizationGrant} from './auth';
 import {LiveError} from './types';
 import type {ConnectionSnapshot,LiveDateRange,LiveOrder,LiveOrders,LiveProduct,LiveProducts,LiveRange,LiveSite,LiveSummary,Pagination} from './types';
 import {isCalendarDate,validateRange} from './dates';
+import {parseMetaSummary} from './meta';
+import type {MetaSummary} from './meta';
 
 type RecordValue=Record<string,unknown>;
 function record(value:unknown):RecordValue {if(!value||typeof value!=='object'||Array.isArray(value))throw new LiveError('invalid_response');return value as RecordValue}
@@ -97,6 +99,7 @@ export class LiveClient {
   async summary(range:LiveRange,signal?:AbortSignal):Promise<LiveSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseSummary(await this.get(`/summary?${new URLSearchParams(range as unknown as Record<string,string>)}`,signal));this.assertRange(data.date_range,range);return data}
   async orders(range:LiveRange,page=1,signal?:AbortSignal):Promise<LiveOrders> {if(validateRange(range)||!Number.isSafeInteger(page)||page<1)throw new LiveError('bad_request');const params=new URLSearchParams({...range,page:String(page),page_size:'25'});const data=parseOrders(await this.get(`/orders?${params}`,signal));this.assertRange(data.date_range,range);return data}
   async products(page=1,signal?:AbortSignal):Promise<LiveProducts> {if(!Number.isSafeInteger(page)||page<1)throw new LiveError('bad_request');return parseProducts(await this.get(`/products?page=${page}&page_size=25`,signal))}
+  async metaSummary(range:LiveRange,signal?:AbortSignal):Promise<MetaSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseMetaSummary(await this.get(`/meta/summary?${new URLSearchParams({...range})}`,signal));this.assertRange(data.date_range,range);return data}
   private assertRange(actual:LiveRange,requested:LiveRange):void {if(actual.from!==requested.from||actual.to!==requested.to)throw new LiveError('invalid_response')}
   async disconnect():Promise<boolean> {
     const credential=this.token;this.clear();

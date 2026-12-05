@@ -18,6 +18,10 @@ $bad = $auth; $bad['code_challenge_method'] = 'plain'; check(!MSCC_Protocol::aut
 $bad = $auth; $bad['state'] = 'short'; check(!MSCC_Protocol::authorization_valid($bad), 'Reject short state');
 $bad = $auth; $bad['client_id'] = 'other'; check(!MSCC_Protocol::authorization_valid($bad), 'Reject other client');
 check(MSCC_Protocol::origin_allowed('https://trend50750.github.io'), 'Exact origin');
+$csp = MSCC_Protocol::authorization_csp();
+check(strpos($csp, "form-action 'self' https://trend50750.github.io;") !== false, 'CSP permits only self and fixed callback origin after POST redirect');
+check(strpos($csp, '*') === false, 'CSP contains no wildcard');
+check(strpos($csp, "default-src 'none'") !== false && strpos($csp, "frame-ancestors 'none'") !== false && strpos($csp, "base-uri 'none'") !== false, 'Other restrictive authorization directives retained');
 foreach (array('null', '', 'http://trend50750.github.io', 'https://trend50750.github.io.evil.test', 'https://trend50750.github.io/') as $origin) { check(!MSCC_Protocol::origin_allowed($origin), 'Reject untrusted origin'); }
 $secret = MSCC_Protocol::opaque_secret();
 check(strlen($secret) === 43, '256-bit token encoded length');

@@ -5,6 +5,12 @@ final class MSCC_Protocol {
     const REDIRECT = 'https://trend50750.github.io/medical-sleep-control-center/';
     const CLIENT = 'medical-sleep-dashboard';
 
+    public static function authorization_csp() {
+        // Chromium applies form-action to the redirect following a same-origin POST.
+        // This fixed origin is also the only return destination allowed by the protocol.
+        return "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' " . self::ORIGIN . "; frame-ancestors 'none'; base-uri 'none'";
+    }
+
     public static function origin_allowed($origin) {
         return is_string($origin) && hash_equals(self::ORIGIN, $origin);
     }

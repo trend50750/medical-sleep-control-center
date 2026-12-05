@@ -1,8 +1,12 @@
-# Medical Sleep Read-only Bridge — 0.1.0
+# Medical Sleep Read-only Bridge — 0.2.0
 
-A small WordPress plugin that permits a current WordPress administrator to connect the fixed Medical Sleep GitHub Pages dashboard for ten minutes. It reads WooCommerce using its PHP APIs; it does not create WooCommerce keys, expose WordPress credentials, use arbitrary upstream URLs, or change orders, products, payments, shipping, advertising, or customers.
+A small WordPress plugin that permits a current WordPress administrator to connect the fixed Medical Sleep GitHub Pages dashboard for ten minutes. It reads WooCommerce using its PHP APIs and optionally reads one administrator-configured Meta ad account through the Meta API. It does not create WooCommerce keys, expose WordPress or Meta credentials to the dashboard, use arbitrary upstream URLs, or change orders, products, payments, shipping, advertising, or customers.
 
-This is a narrow first live connection. Advertising adapters, financial settlement, shipping events, background ingestion, and cross-platform attribution are not implemented.
+This is a narrow live integration. Meta reporting is optional and is not connected merely by installing this code: a valid provider credential, correct account, and successful live report must be verified first. Other advertising adapters, financial settlement, shipping events, background ingestion, and cross-platform attribution are not implemented.
+
+Version 0.2.0 adds a scoped Meta reporting endpoint and encrypted server-side credential settings. New authorization consent explicitly includes Meta reporting and sets `meta_read: true`. Existing Woo-only grants remain usable for WooCommerce but cannot access Meta; reconnecting requires the new consent screen.
+
+Version 0.1.1 fixes Chromium blocking the post-consent redirect: authorization-page `form-action` allows only the site's own origin and the fixed dashboard origin, and post-consent/denial redirects explicitly use HTTP 303. Exact full return-URL validation, PKCE, capability checks, scope, and token lifetimes are unchanged.
 
 ## Fixed client and trust boundary
 
@@ -32,7 +36,7 @@ This is a deliberately fixed PKCE connection protocol, not a general-purpose OAu
 
 ## Revocation and access controls
 
-Every private request checks the fixed origin, bearer expiry, `dashboard:read` scope, administrator capability, password fingerprint, and continuing presence/expiry of the original WordPress session. Logging out of that WordPress session, destroying sessions, changing the password, or losing `manage_options` invalidates access. No global WordPress authentication hook is installed, so this bearer does not authenticate ordinary WordPress or WooCommerce write APIs.
+Every private request checks the fixed origin, bearer expiry, `dashboard:read` scope, administrator capability, password fingerprint, and continuing presence/expiry of the original WordPress session. The Meta route additionally checks the explicit `meta_read` grant. Logging out of that WordPress session, destroying sessions, changing the password, or losing `manage_options` invalidates access. No global WordPress authentication hook is installed, so this bearer does not authenticate ordinary WordPress or WooCommerce write APIs.
 
 The plugin supports the default `WP_User_Meta_Session_Tokens` store only and fails closed with other session-manager classes. It uses the SHA-256 session-verifier representation currently used by WordPress; this integration must be reviewed if WordPress changes that representation. No raw WordPress session token is stored or returned.
 
@@ -42,7 +46,7 @@ The plugin supports the default `WP_User_Meta_Session_Tokens` store only and fai
 - Auth requests and reads have modest rate limits. These transient counters are defensive throttles, not a replacement for the host's edge rate limiting.
 - Responses use `Cache-Control: private, no-store`; CDN/page-cache rules must also exclude this namespace and the authorization page.
 
-There are no outgoing HTTP requests, user-supplied endpoint URLs, proxy routes, raw SQL inputs, arbitrary metadata reads, or write routes for store data. Database queries use prepared arguments. CORS headers are overridden only for this namespace, leaving the rest of WordPress unchanged.
+The only outgoing HTTP destination is the fixed HTTPS Meta Graph host, version, and validated account path described below. There are no user-supplied endpoint URLs, proxy routes, raw SQL inputs, arbitrary metadata reads, or write routes for store data. Database queries use prepared arguments. CORS headers are overridden only for this namespace, leaving the rest of WordPress unchanged.
 
 ## API contract
 
@@ -133,6 +137,32 @@ Common metadata without a date range. Returns **published parent products**, not
 
 Bearer required; no body required. Returns `{"revoked":true}`.
 
+### `GET /meta/summary?from=YYYY-MM-DD&to=YYYY-MM-DD`
+
+Requires the normal valid dashboard bearer **and** `meta_read: true` from the current explicit consent. A pre-0.2.0 bearer receives 403 and must reconnect; the frontend must not treat that response as permission to broaden its access.
+
+Configure a single account ID and a Meta token with `ads_read` in **Tools → Medical Sleep Bridge**. Saving/removing requires HTTPS, administrator capability, POST, and a WordPress nonce. The plugin does not mint or refresh Meta tokens and does not implement a durable OAuth connection. A short-lived token expires according to Meta and must then be replaced. Do not claim that stored credentials represent a verified connection until an authenticated live report succeeds for the expected account.
+
+Credentials use AES-256-GCM with a random 12-byte nonce, an account-bound authentication tag, and a key derived from the WordPress authentication salts. The encrypted option is not autoloaded. Plaintext is used only server-side for the outgoing Authorization header; it is never rendered back in settings, returned through the dashboard API, placed in a provider URL, or intentionally logged. Rotating WordPress salts invalidates this stored connection and requires entering the credential again. Encryption protects the stored database record, not a fully compromised WordPress host.
+
+Removing the Meta connection deletes this server's encrypted credential; revoking the provider token itself must be done in Meta. Deactivating the plugin revokes dashboard grants and bearers but retains the encrypted Meta setting for a later controlled reactivation. It cannot be read through a disabled plugin.
+
+Requests use only `GET https://graph.facebook.com/v27.0/act_VALIDATED_ID` or its `/insights` edge, with redirects disabled, TLS verification enabled, at most four seconds per request, a shared 15-second deadline, at most eight requests, and a one-MiB response limit. Campaign pagination is capped at five pages of 100 rows. Provider `paging.next` URLs are never followed; only a validated cursor is sent back to the fixed endpoint. Raw provider errors and transport diagnostics are replaced with generic status reasons.
+
+The response includes `connection`, `date_range`, `account`, `coverage`, `metrics`, `campaigns`, and `attribution`. Missing connection or provider failures return explicit unavailable states and null metrics, never fabricated zeroes. `coverage.complete` covers campaign rows; `coverage.metrics_complete` independently covers the account-level total. Partial campaign lists must not be described as all campaigns, and campaign reach must not be summed to invent account reach.
+
+Financial semantics:
+
+- Period spend comes from Insights, in account-currency major units as a decimal string.
+- Purchase count and value use only `omni_purchase`, with explicit `7d_click` plus `1d_view` attribution and conversion-date reporting. Overlapping purchase aliases are not added. Missing canonical values are null, not zero. These figures are Meta-attributed outcomes, not verified WooCommerce sales or profit.
+- `balance_minor` is the reported bill amount due, not available prepaid cash.
+- `amount_spent_minor` is the account's spending-limit basis (or total without a cap), not the selected period's spend.
+- `spend_cap_minor` is an account spending limit; zero means no cap, not zero available funds.
+- Billing fields use Meta account-currency minor units and are optional. Unavailable billing must not hide otherwise valid campaign results or be displayed as a zero balance.
+- Account reporting dates use Meta's reported account timezone. Compare with Ads Manager only after aligning dates, attribution windows, conversion-date reporting, and currency; Ads Manager's defaults can differ.
+
+The implemented provider scope is read-only use. Administrators should supply a minimally scoped `ads_read` token; this plugin does not independently inspect all scopes attached to an externally created token.
+
 ## Installation and live verification
 
 1. Review the plugin package and take the normal site backup before activation. Package the `medical-sleep-bridge` directory with the PHP entry point at its root; development tests do not need to be deployed.
@@ -151,6 +181,9 @@ php -l medical-sleep-bridge.php
 php -l includes/class-mscc-protocol.php
 php tests/protocol-test.php
 php tests/bridge-test.php
+php tests/meta-test.php
 ```
 
 The protocol tests use the RFC 7636 reference vector and test origin/redirect validation, PKCE downgrade rejection, strict bearer parsing, timezone/DST boundaries, maximum ranges, pagination, and exact minor-unit calculations. The bridge tests exercise grants, replay, session/password/capability revocation, expiry, storage hashes, method restrictions, sanitized fields, refund arithmetic, multi-currency exclusions, and incomplete summaries using deterministic WordPress/WooCommerce/database boundary doubles. They do not replace real WordPress or MySQL concurrency tests.
+
+The Meta tests use only synthetic credentials and WordPress/HTTP boundary doubles. They cover encryption and tamper rejection, admin/nonce/HTTPS guards, no credential readback, fixed-host/header-only requests, bounds and pagination, redacted provider errors, missing/duplicate/mismatched financial data, and separately complete account totals. PHP OpenSSL with AES-256-GCM is required for this suite and for saving provider credentials. These tests do not establish that a real Meta account is connected.

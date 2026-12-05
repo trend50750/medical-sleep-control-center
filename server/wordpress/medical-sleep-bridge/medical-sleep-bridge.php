@@ -2,13 +2,14 @@
 /**
  * Plugin Name: Medical Sleep Read-only Bridge
  * Description: Restricted, short-lived read-only access for the Medical Sleep dashboard. No customer contact data is returned.
- * Version: 0.1.0
+ * Version: 0.2.0
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: Medical Sleep
  */
 if (!defined('ABSPATH')) { exit; }
 require_once __DIR__ . '/includes/class-mscc-protocol.php';
+require_once __DIR__ . '/includes/class-mscc-meta.php';
 
 final class MSCC_Bridge {
     const NAMESPACE = 'mscc/v1';
@@ -56,6 +57,7 @@ final class MSCC_Bridge {
     }
 
     public static function routes() {
+        MSCC_Meta::register_routes();
         register_rest_route(self::NAMESPACE, '/health', array('methods' => 'GET', 'callback' => array(__CLASS__, 'health'), 'permission_callback' => '__return_true'));
         register_rest_route(self::NAMESPACE, '/token', array('methods' => 'POST', 'callback' => array(__CLASS__, 'token'), 'permission_callback' => array(__CLASS__, 'origin_permission')));
         foreach (array('summary', 'orders', 'products') as $resource) {
@@ -170,20 +172,20 @@ final class MSCC_Bridge {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             check_admin_referer('mscc_authorize');
             if (isset($_POST['deny'])) {
-                wp_redirect(MSCC_Protocol::REDIRECT . '#/live?' . http_build_query(array('error' => 'access_denied', 'state' => $input['state']), '', '&', PHP_QUERY_RFC3986)); exit;
+                wp_redirect(MSCC_Protocol::REDIRECT . '#/live?' . http_build_query(array('error' => 'access_denied', 'state' => $input['state']), '', '&', PHP_QUERY_RFC3986), 303); exit;
             }
             if (!isset($_POST['approve']) || $_POST['approve'] !== '1') { wp_die('Explicit connection approval is required.', 'Access denied', array('response' => 400)); }
             if (!self::rate_limit('authorize:' . get_current_user_id(), 10, 300)) { wp_die('Too many connection attempts. Please wait.', 'Rate limit', array('response' => 429)); }
             $user = wp_get_current_user();
             $session_token = wp_get_session_token();
             if (!$session_token) { wp_die('A current WordPress login session is required.', 'Access denied', array('response' => 403)); }
-            $payload = array('user_id' => $user->ID, 'session_hash' => hash('sha256', $session_token), 'password_fingerprint' => wp_hash($user->user_pass, 'auth'), 'challenge' => $input['code_challenge'], 'client_id' => MSCC_Protocol::CLIENT, 'redirect_uri' => MSCC_Protocol::REDIRECT);
+            $payload = array('user_id' => $user->ID, 'session_hash' => hash('sha256', $session_token), 'password_fingerprint' => wp_hash($user->user_pass, 'auth'), 'challenge' => $input['code_challenge'], 'client_id' => MSCC_Protocol::CLIENT, 'redirect_uri' => MSCC_Protocol::REDIRECT, 'meta_read' => true);
             if (!self::binding_valid($payload)) { wp_die('The login session is no longer valid.', 'Access denied', array('response' => 403)); }
             $code = self::save_secret('code', $payload, self::CODE_TTL);
             if (is_wp_error($code)) { wp_die('Authorization storage is unavailable.', 'Connection unavailable', array('response' => 503)); }
-            wp_redirect(MSCC_Protocol::REDIRECT . '#/live?' . http_build_query(array('code' => $code, 'state' => $input['state']), '', '&', PHP_QUERY_RFC3986)); exit;
+            wp_redirect(MSCC_Protocol::REDIRECT . '#/live?' . http_build_query(array('code' => $code, 'state' => $input['state']), '', '&', PHP_QUERY_RFC3986), 303); exit;
         }
-        echo '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ربط ميديكال سليب</title><style>body{font:18px/1.8 system-ui;background:#f2f5f4;color:#183d3d;padding:32px}main{max-width:650px;margin:auto;background:white;padding:28px;border-radius:18px}button{font:inherit;padding:10px 18px;margin:8px;border-radius:8px;cursor:pointer}</style><main><h1>ربط لوحة ميديكال سليب</h1><p>السماح للوحة بقراءة إحصاءات الطلبات وقيمها وحالاتها وبيانات المنتجات والمخزون لمدة 10 دقائق.</p><p>لا تتضمن البيانات أسماء العملاء أو هواتفهم أو عناوينهم. هذا الربط لا يتيح تعديل المتجر أو الطلبات.</p><p dir="ltr">' . esc_html(MSCC_Protocol::REDIRECT) . '</p><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="mscc_authorize">';
+        echo '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ربط ميديكال سليب</title><style>body{font:18px/1.8 system-ui;background:#f2f5f4;color:#183d3d;padding:32px}main{max-width:650px;margin:auto;background:white;padding:28px;border-radius:18px}button{font:inherit;padding:10px 18px;margin:8px;border-radius:8px;cursor:pointer}</style><main><h1>ربط لوحة ميديكال سليب</h1><p>السماح للوحة بقراءة إحصاءات الطلبات وقيمها وحالاتها وبيانات المنتجات والمخزون لمدة 10 دقائق.</p><p>لا تتضمن البيانات أسماء العملاء أو هواتفهم أو عناوينهم. هذا الربط لا يتيح تعديل المتجر أو الطلبات.</p><p>يشمل التفويض قراءة تقارير Meta للحساب الذي يربطه المسؤول على هذا الخادم، إن كان مفعّلًا. لا يسمح بتعديل الإعلانات أو الميزانيات.</p><p dir="ltr">' . esc_html(MSCC_Protocol::REDIRECT) . '</p><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="mscc_authorize">';
         wp_nonce_field('mscc_authorize');
         foreach ($input as $key => $value) { echo '<input type="hidden" name="' . esc_attr($key) . '" value="' . esc_attr($value) . '">'; }
         echo '<button type="submit" name="approve" value="1">السماح بالقراءة</button><button type="submit" name="deny" value="1">إلغاء</button></form></main></html>'; exit;
@@ -194,7 +196,7 @@ final class MSCC_Bridge {
         header('Cache-Control: private, no-store, max-age=0');
         header('Referrer-Policy: no-referrer');
         header('X-Frame-Options: DENY');
-        header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+        header('Content-Security-Policy: ' . MSCC_Protocol::authorization_csp());
         header('X-Content-Type-Options: nosniff');
     }
 
@@ -225,8 +227,14 @@ final class MSCC_Bridge {
         if (!$payload || !isset($payload['scope']) || $payload['scope'] !== 'dashboard:read' || !self::binding_valid($payload)) { return self::error('mscc_auth', 'A valid administrator dashboard connection is required.', 401); }
         if (!self::rate_limit('read:' . hash('sha256', $secret), 60, 60)) { return self::error('mscc_rate', 'Too many dashboard requests.', 429); }
         if (!function_exists('wc_get_orders')) { return self::error('mscc_woocommerce', 'WooCommerce is unavailable.', 503); }
-        self::$principal = array('hash' => hash('sha256', $secret), 'user_id' => (int) $payload['user_id']);
+        self::$principal = array('hash' => hash('sha256', $secret), 'user_id' => (int) $payload['user_id'], 'meta_read' => isset($payload['meta_read']) && $payload['meta_read'] === true);
         return true;
+    }
+
+    public static function meta_permission($request) {
+        $allowed = self::permission($request);
+        if (is_wp_error($allowed)) { return $allowed; }
+        return !empty(self::$principal['meta_read']) ? true : self::error('mscc_scope', 'Reconnect to approve Meta reporting access.', 403);
     }
 
     public static function revoke($request) {
@@ -333,7 +341,9 @@ final class MSCC_Bridge {
         echo '<div class="wrap"><h1>Medical Sleep Read-only Bridge</h1><p>10-minute read access for the fixed Medical Sleep dashboard. Deactivating this plugin revokes every bridge connection. No shop data is changed.</p><p><code>' . esc_html(MSCC_Protocol::REDIRECT) . '</code></p><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="mscc_revoke_all">';
         wp_nonce_field('mscc_revoke_all');
         submit_button('Revoke all dashboard connections', 'secondary');
-        echo '</form></div>';
+        echo '</form>';
+        MSCC_Meta::render_settings();
+        echo '</div>';
     }
 
     public static function admin_revoke() {
@@ -348,3 +358,4 @@ final class MSCC_Bridge {
 register_activation_hook(__FILE__, array('MSCC_Bridge', 'activate'));
 register_deactivation_hook(__FILE__, array('MSCC_Bridge', 'deactivate'));
 MSCC_Bridge::boot();
+MSCC_Meta::boot();
