@@ -2,14 +2,17 @@
 
 ## Implemented and checked locally
 
-- Separate `#/live` workspace: WordPress authorization, summary, redacted orders, products, date filters, pagination, logout and source status.
-- `npm test`: 59 tests passed (25 live protocol/client, 20 Meta contract/UI and 14 existing demo data tests).
+- Separate `#/live` workspace: WordPress authorization, summary, redacted orders, products, date filters, pagination, logout, source status, and optional Meta/Google report views.
+- `npm test`: 81 frontend tests passed in the owning frontend verification run, including Woo/live, Meta and Google contracts/UI and existing demo tests.
 - `npm run build`: TypeScript and Vite production build passed.
-- PHP 8.3 syntax checks passed for both plugin source files.
-- PHP protocol, bridge and Meta tests: 50 + 49 + 68 assertions passed. WordPress/database and Meta HTTP calls use test doubles; these are not production-runtime tests.
+- PHP 8.3 syntax checks passed for all four plugin PHP source files.
+- Fresh final PHP protocol, bridge, Meta and Google tests: 50 + 72 + 68 + 96 assertions passed (286 total). The Google/Meta suites ran with OpenSSL enabled. WordPress/database/provider HTTP boundaries use test doubles; these are not production-runtime tests.
 - Independent code review covered fixed-origin PKCE, single-use exchange, session binding, revocation, callback handling, React StrictMode and stale-response handling. Negative stock and mixed-currency disclosure findings were fixed with regression tests.
 - Browser checked the disconnected workspace, entry and source labels. No console errors/warnings were observed. Mobile view had no document horizontal overflow.
-- Version 0.2.0 ZIP contains only the three PHP source files and its README under `medical-sleep-bridge/`.
+- Version 0.3.0 ZIP contains only four PHP source files (main, protocol, Meta, Google) and its README under `medical-sleep-bridge/`; no tests, customer records or credentials are packaged.
+- Google review covered direct service-account RS256 JWT without impersonation, encrypted customer/project-bound storage, genuine multipart-upload/size guards, fixed OAuth/Search endpoints, allowlisted GAQL, request/row limits, exact cost-micros conversion, signed conversion adjustments, and redacted provider errors. The positive real file-upload path still requires live verification.
+- Google reporting requires an explicit new consent grant after its server connection is configured. Existing Woo/Meta-only tokens are denied Google access; adding a connection after an older consent screen was rendered does not expand that grant.
+- The deployment workflow now lints and tests Google alongside the other PHP components. The unique Pages artifact name and matching deployment artifact reference are retained.
 
 ## Verified live — WooCommerce
 
@@ -25,6 +28,17 @@ The plugin was installed and activated on WordPress. A browser redirect issue wa
 
 ## Remaining validation
 
-Meta reporting code and server credential settings are ready, but a successful authenticated Meta report has not yet been verified. Social, Google, TikTok, Snapchat, mail and Sheets data are not connected. Product variants, fulfillment tracking and financial settlement are outside this first slice. Do not treat public demo credentials or synthetic figures as evidence of access.
+Google Ads source/UI and service-account configuration are ready for live testing; the project approval alone does not establish account access. Google still needs a genuine credential upload, direct service-account Read-only permission, an authenticated report, and source reconciliation before it can be described as connected. Meta's independent numerical reconciliation against Ads Manager remains pending. Social, TikTok, Snapchat, mail and Sheets data are not connected. Product variants, fulfillment tracking and financial settlement are outside this first slice. Do not treat public demo credentials or synthetic figures as evidence of access.
 
 After activation, verify protected endpoint denial without a bearer, successful PKCE exchange, CORS/no-store headers, source reconciliation for a bounded date range, pagination and actual revocation. Record outcomes without committing private records, tokens or account snapshots.
+
+For Meta, align the selected period and explicit 7-day-click/1-day-view conversion-date attribution before comparing with Ads Manager. For Google, align the account timezone, currency, ad-interaction date basis and configured conversion actions; conversions are not automatically purchases. Account-level totals remain separate from possibly truncated campaign rows. Billing figures, where available, must not be mislabeled as cash balance.
+
+## Verified live — Meta Ads
+
+The published frontend at commit `d468ed9` passed [deployment run 47578750320](https://github.com/trend50750/medical-sleep-control-center/actions/runs/47578750320). A fresh WordPress consent flow then loaded an authenticated Meta report for the expected Medical Sleep account.
+
+- Account-level metrics and five actual campaign rows loaded in the public Pages live workspace.
+- The custom date controls were retested after the input-event fix. The displayed and reported period changed to 30 November–5 December 2026.
+- This establishes successful authorized report retrieval and working period selection. It does not yet establish that individual metric values match an independently configured Ads Manager report.
+- No private amounts, account identifiers, tokens or live report snapshots were committed to the repository.

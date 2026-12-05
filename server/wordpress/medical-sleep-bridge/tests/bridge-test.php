@@ -2,6 +2,7 @@
 // Deterministic boundary doubles; these tests do not claim a real WP/MySQL installation.
 define('ABSPATH', __DIR__ . '/'); define('ARRAY_A', 'ARRAY_A');
 class WP_Error { public $code; public $message; public $data; public function __construct($code, $message, $data) { $this->code=$code; $this->message=$message; $this->data=$data; } }
+class FormCaptured extends RuntimeException {} class Redirected extends RuntimeException {} class Denied extends RuntimeException {}
 class WP_User_Meta_Session_Tokens {}
 class WP_Session_Tokens { public static function get_instance($id) { return new WP_User_Meta_Session_Tokens(); } }
 class Request { private $params; private $headers; public function __construct($params=array(), $headers=array()) { $this->params=$params; $this->headers=$headers; } public function get_param($name) { return $this->params[$name] ?? null; } public function get_json_params() { return $this->params; } public function get_header($name) { return $this->headers[$name] ?? ''; } }
@@ -17,7 +18,7 @@ class FakeDB {
     public function insert($table, $row, $formats) { $this->rows[$row['key_hash']]=$row; return 1; }
     public function delete($table, $where, $formats) { unset($this->rows[$where['key_hash']]); return 1; }
 }
-$wpdb=new FakeDB(); $user=(object)array('ID'=>7,'user_pass'=>'synthetic-password-hash'); $capability=true; $https=true; $sessions=array('synthetic-session-hash'=>array('expiration'=>time()+3600)); $transients=array(); $registered=array();
+$wpdb=new FakeDB(); $user=(object)array('ID'=>7,'user_pass'=>'synthetic-password-hash'); $capability=true; $https=true; $sessions=array('synthetic-session-hash'=>array('expiration'=>time()+3600)); $transients=array(); $registered=array(); $options=array(); $capture_form=false; $nonce=true;
 function add_action(...$args) {} function add_filter(...$args) {} function register_activation_hook(...$args) {} function register_deactivation_hook(...$args) {}
 function register_rest_route($ns,$path,$args) { global $registered; $registered[$path]=$args; }
 function is_wp_error($value) { return $value instanceof WP_Error; }
@@ -27,6 +28,22 @@ function wp_salt($scheme) { return 'synthetic-test-salt'; }
 function get_userdata($id) { global $user; return $id===7 ? $user : false; }
 function user_can($u,$cap) { global $capability; return $capability && $cap==='manage_options'; }
 function get_user_meta($id,$key,$single) { global $sessions; return $sessions; }
+function get_option($key,$default=false) { global $options; return $options[$key] ?? $default; }
+function is_user_logged_in() { return true; }
+function current_user_can($cap) { global $capability; return $capability && $cap==='manage_options'; }
+function get_current_user_id() { return 7; }
+function wp_get_current_user() { global $user; return $user; }
+function wp_get_session_token() { return 'synthetic-raw-wordpress-session'; }
+function wp_unslash($value) { return stripslashes($value); }
+function nocache_headers() {}
+function check_admin_referer($action) { global $nonce; if (!$nonce) { throw new Denied('Invalid nonce.'); } }
+function wp_die($message,$title='',$args=array()) { throw new Denied($message); }
+function wp_redirect($url,$status=302) { throw new Redirected($url); }
+function admin_url($path) { return 'https://example.test/wp-admin/'.$path; }
+function esc_html($value) { return htmlspecialchars($value,ENT_QUOTES); }
+function esc_url($value) { return htmlspecialchars($value,ENT_QUOTES); }
+function esc_attr($value) { return htmlspecialchars($value,ENT_QUOTES); }
+function wp_nonce_field($action) { global $capture_form; if ($capture_form) { throw new FormCaptured(); } }
 function wp_json_encode($value) { return json_encode($value); }
 function get_transient($key) { global $transients; return $transients[$key] ?? false; }
 function set_transient($key,$value,$ttl) { global $transients; $transients[$key]=$value; }
@@ -63,10 +80,11 @@ function verify($condition,$message) { global $passed; if(!$condition){throw new
 function status_is($response,$status) { return $response instanceof WP_Error && $response->data['status']===$status; }
 
 MSCC_Bridge::routes();
-verify(count($registered)===7,'Exactly seven endpoint routes including Meta');
+verify(count($registered)===8,'Exactly eight endpoint routes including Meta and Google');
 foreach(array('/summary','/orders','/products') as $route){verify($registered[$route]['methods']==='GET','Data endpoints GET-only');verify($registered[$route]['permission_callback']===array('MSCC_Bridge','permission'),'Data endpoints authenticated');}
 verify($registered['/revoke']['methods']==='POST','Revocation POST-only');
 verify($registered['/meta/summary']['methods']==='GET' && $registered['/meta/summary']['permission_callback']===array('MSCC_Bridge','meta_permission'),'Meta GET requires explicit Meta grant');
+verify($registered['/google/summary']['methods']==='GET' && $registered['/google/summary']['permission_callback']===array('MSCC_Bridge','google_permission'),'Google GET requires explicit Google grant');
 verify(status_is(MSCC_Bridge::permission(new Request()),403),'Missing origin denied');
 $headers=array('origin'=>MSCC_Protocol::ORIGIN);
 verify(status_is(MSCC_Bridge::permission(new Request(array(),$headers)),401),'No bearer denied');
@@ -86,14 +104,53 @@ verify(strpos(json_encode($wpdb->rows),$exchange['access_token'])===false,'Opaqu
 $token_headers=$headers+array('authorization'=>'Bearer '.$exchange['access_token']);
 verify(MSCC_Bridge::permission(new Request(array(),$token_headers))===true,'Current admin session allowed');
 verify(status_is(MSCC_Bridge::meta_permission(new Request(array(),$token_headers)),403),'Existing Woo-only bearer cannot silently gain Meta access');
+verify(status_is(MSCC_Bridge::google_permission(new Request(array(),$token_headers)),403),'Existing Woo-only bearer cannot silently gain Google access');
 $new_code=MSCC_Protocol::opaque_secret();$new_key=hash('sha256',$new_code);$new_payload=$payload;$new_payload['meta_read']=true;
 $wpdb->rows[$new_key]=array('key_hash'=>$new_key,'kind'=>'code','payload'=>json_encode($new_payload),'expires_at'=>time()+60);
 $new_body=$body;$new_body['code']=$new_code;$new_exchange=MSCC_Bridge::token(new Request($new_body,$headers));
 verify(is_array($new_exchange) && isset($new_exchange['access_token']),'New explicitly consented grant exchanges successfully');
 $new_headers=$headers+array('authorization'=>'Bearer '.$new_exchange['access_token']);
 verify(MSCC_Bridge::meta_permission(new Request(array(),$new_headers))===true,'New bearer with explicit meta_read grant can read Meta');
+verify(status_is(MSCC_Bridge::google_permission(new Request(array(),$new_headers)),403),'Existing Meta bearer cannot silently gain Google access');
+MSCC_Bridge::permission(new Request(array(),$new_headers));
 MSCC_Bridge::revoke(new Request(array(),$new_headers));
 verify(status_is(MSCC_Bridge::meta_permission(new Request(array(),$new_headers)),401),'Explicitly revoked Meta bearer is denied');
+
+// Exercise the real authorization handler through its consent rendering, code issuance and exchange.
+$authorize_params=array('client_id'=>MSCC_Protocol::CLIENT,'redirect_uri'=>MSCC_Protocol::REDIRECT,'code_challenge_method'=>'S256','code_challenge'=>$payload['challenge'],'state'=>str_repeat('s',32));
+$_SERVER['REQUEST_METHOD']='GET';$_GET=$authorize_params;$capture_form=true;
+ob_start();try{MSCC_Bridge::authorize();}catch(FormCaptured $e){}$consent=ob_get_clean();
+verify(strpos($consent,'Google Ads')===false && strpos($consent,'name="google_read"')===false,'Google consent absent before a connection is configured');
+$options[MSCC_Google::OPTION]=array('version'=>1);
+ob_start();try{MSCC_Bridge::authorize();}catch(FormCaptured $e){}$consent=ob_get_clean();$capture_form=false;
+verify(strpos($consent,'Google Ads')!==false && strpos($consent,'name="google_read" value="1"')!==false,'Configured Google connection disclosed with explicit submitted grant');
+$saved_auth_sessions=$sessions;$sessions[hash('sha256',wp_get_session_token())]=array('expiration'=>time()+3600);
+foreach(array(array(false,'1',false),array(true,null,false),array(true,'1',true)) as $case){
+    list($configured,$submitted,$expected)=$case;
+    if($configured){$options[MSCC_Google::OPTION]=array('version'=>1);}else{unset($options[MSCC_Google::OPTION]);}
+    $_SERVER['REQUEST_METHOD']='POST';$_POST=$authorize_params+array('approve'=>'1');if($submitted!==null){$_POST['google_read']=$submitted;}
+    $redirect=null;try{MSCC_Bridge::authorize();}catch(Redirected $e){$redirect=$e->getMessage();}
+    verify(is_string($redirect),'Consented authorization emits a one-time code');
+    $fragment=parse_url($redirect,PHP_URL_FRAGMENT);parse_str(substr($fragment,strpos($fragment,'?')+1),$callback);
+    $stored=json_decode($wpdb->rows[hash('sha256',$callback['code'])]['payload'],true);
+    verify($stored['google_read']===$expected,'Google code grant requires configured connection and submitted consent marker');
+    $google_body=$body;$google_body['code']=$callback['code'];$google_exchange=MSCC_Bridge::token(new Request($google_body,$headers));
+    verify(is_array($google_exchange) && isset($google_exchange['access_token']),'Google-scoped authorization code exchanges successfully');
+    $google_headers=$headers+array('authorization'=>'Bearer '.$google_exchange['access_token']);
+    $google_allowed=MSCC_Bridge::google_permission(new Request(array(),$google_headers));
+    verify($expected ? $google_allowed===true : status_is($google_allowed,403),'Google grant preserved exactly across code exchange');
+    if($expected){
+        $google_key=hash('sha256',$google_exchange['access_token']);$google_payload=json_decode($wpdb->rows[$google_key]['payload'],true);$google_payload['google_read']='true';$wpdb->rows[$google_key]['payload']=json_encode($google_payload);
+        verify(status_is(MSCC_Bridge::google_permission(new Request(array(),$google_headers)),403),'Truthy string cannot substitute for boolean Google grant');
+        $google_payload['google_read']=true;$wpdb->rows[$google_key]['payload']=json_encode($google_payload);
+        $live_sessions=$sessions;$sessions=array();verify(status_is(MSCC_Bridge::google_permission(new Request(array(),$google_headers)),401),'Google grant remains bound to current WordPress session');$sessions=$live_sessions;
+        verify(MSCC_Bridge::google_permission(new Request(array(),$google_headers))===true,'Valid explicitly granted Google session restored');
+    }
+    MSCC_Bridge::permission(new Request(array(),$google_headers));MSCC_Bridge::revoke(new Request(array(),$google_headers));
+    verify(status_is(MSCC_Bridge::google_permission(new Request(array(),$google_headers)),401),'Revoked Google token is denied');
+}
+$sessions=$saved_auth_sessions;
+
 $saved_sessions=$sessions;$sessions=array();verify(status_is(MSCC_Bridge::permission(new Request(array(),$token_headers)),401),'WordPress logout/session destruction revokes token');$sessions=$saved_sessions;
 $user->user_pass='changed-password-hash';verify(status_is(MSCC_Bridge::permission(new Request(array(),$token_headers)),401),'Password change revokes token');$user->user_pass='synthetic-password-hash';
 $capability=false;verify(status_is(MSCC_Bridge::permission(new Request(array(),$token_headers)),401),'Capability loss revokes access');$capability=true;

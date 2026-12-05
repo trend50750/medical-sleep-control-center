@@ -1,8 +1,12 @@
-# Medical Sleep Read-only Bridge — 0.2.0
+# Medical Sleep Read-only Bridge — 0.3.0
 
-A small WordPress plugin that permits a current WordPress administrator to connect the fixed Medical Sleep GitHub Pages dashboard for ten minutes. It reads WooCommerce using its PHP APIs and optionally reads one administrator-configured Meta ad account through the Meta API. It does not create WooCommerce keys, expose WordPress or Meta credentials to the dashboard, use arbitrary upstream URLs, or change orders, products, payments, shipping, advertising, or customers.
+A small WordPress plugin that permits a current WordPress administrator to connect the fixed Medical Sleep GitHub Pages dashboard for ten minutes. It reads WooCommerce using its PHP APIs and optionally reads one administrator-configured account each from Meta Ads and Google Ads. It does not create WooCommerce keys, expose WordPress or provider credentials to the dashboard, use arbitrary upstream URLs, or change orders, products, payments, shipping, advertising, or customers.
 
-This is a narrow live integration. Meta reporting is optional and is not connected merely by installing this code: a valid provider credential, correct account, and successful live report must be verified first. Other advertising adapters, financial settlement, shipping events, background ingestion, and cross-platform attribution are not implemented.
+This is a narrow live integration. Meta and Google reporting are optional and are not connected merely by installing this code: valid provider credentials, the correct account, and a successful live report must be verified for each source. Other advertising adapters, financial settlement, shipping events, background ingestion, and cross-platform attribution are not implemented.
+
+Deployment verification on 6 December 2026: WooCommerce live reads, an order sample and revocation were checked. Meta authenticated reporting then loaded the expected account and five campaign rows, with a successful custom-period change. Independent numerical reconciliation against Ads Manager remains pending. Google source/UI are ready, but real credential upload, account access and reporting still require live verification. See the repository's `docs/live-verification.md` for the evidence and remaining checks.
+
+Version 0.3.0 adds a scoped Google Ads reporting endpoint using a directly authorized service account, an encrypted server-side key uploaded through WordPress, and fixed read-only GAQL reports. The consent page includes Google only when its server connection is configured; the resulting grant must include `google_read: true`. Existing Woo/Meta bearers do not gain Google access automatically. Adding the connection requires a fresh consent flow before accessing Google data.
 
 Version 0.2.0 adds a scoped Meta reporting endpoint and encrypted server-side credential settings. New authorization consent explicitly includes Meta reporting and sets `meta_read: true`. Existing Woo-only grants remain usable for WooCommerce but cannot access Meta; reconnecting requires the new consent screen.
 
@@ -36,7 +40,7 @@ This is a deliberately fixed PKCE connection protocol, not a general-purpose OAu
 
 ## Revocation and access controls
 
-Every private request checks the fixed origin, bearer expiry, `dashboard:read` scope, administrator capability, password fingerprint, and continuing presence/expiry of the original WordPress session. The Meta route additionally checks the explicit `meta_read` grant. Logging out of that WordPress session, destroying sessions, changing the password, or losing `manage_options` invalidates access. No global WordPress authentication hook is installed, so this bearer does not authenticate ordinary WordPress or WooCommerce write APIs.
+Every private request checks the fixed origin, bearer expiry, `dashboard:read` scope, administrator capability, password fingerprint, and continuing presence/expiry of the original WordPress session. The Meta and Google routes additionally check the explicit `meta_read` and `google_read` grants respectively. Logging out of that WordPress session, destroying sessions, changing the password, or losing `manage_options` invalidates access. No global WordPress authentication hook is installed, so this bearer does not authenticate ordinary WordPress or WooCommerce write APIs.
 
 The plugin supports the default `WP_User_Meta_Session_Tokens` store only and fails closed with other session-manager classes. It uses the SHA-256 session-verifier representation currently used by WordPress; this integration must be reviewed if WordPress changes that representation. No raw WordPress session token is stored or returned.
 
@@ -46,7 +50,7 @@ The plugin supports the default `WP_User_Meta_Session_Tokens` store only and fai
 - Auth requests and reads have modest rate limits. These transient counters are defensive throttles, not a replacement for the host's edge rate limiting.
 - Responses use `Cache-Control: private, no-store`; CDN/page-cache rules must also exclude this namespace and the authorization page.
 
-The only outgoing HTTP destination is the fixed HTTPS Meta Graph host, version, and validated account path described below. There are no user-supplied endpoint URLs, proxy routes, raw SQL inputs, arbitrary metadata reads, or write routes for store data. Database queries use prepared arguments. CORS headers are overridden only for this namespace, leaving the rest of WordPress unchanged.
+Outgoing HTTP destinations are limited to the fixed HTTPS Meta Graph, Google OAuth token, and Google Ads Search endpoints described below. There are no user-supplied endpoint URLs, proxy routes, raw SQL inputs, arbitrary metadata reads, or write routes for store data. Database queries use prepared arguments. CORS headers are overridden only for this namespace, leaving the rest of WordPress unchanged.
 
 ## API contract
 
@@ -163,6 +167,32 @@ Financial semantics:
 
 The implemented provider scope is read-only use. Administrators should supply a minimally scoped `ads_read` token; this plugin does not independently inspect all scopes attached to an externally created token.
 
+### `GET /google/summary?from=YYYY-MM-DD&to=YYYY-MM-DD`
+
+Requires the normal current dashboard bearer and explicit `google_read: true` consent. Older or Woo/Meta-only bearers receive 403 and must reconnect after Google has been configured. Dates are validated before any network request and are limited to 90 inclusive calendar days. Reports use the Google Ads account timezone.
+
+In **Tools → Medical Sleep Bridge**, enter the Google Ads customer ID, the expected Google Cloud project ID, and upload the service-account JSON file. This is a file-only multipart upload: a genuine PHP upload is required, the server checks its actual size, and reads at most 32 KiB plus one byte. The file is not published or moved into WordPress media. Only whitelisted service-account fields are retained.
+
+The service account must belong to the expected Cloud project and must be added directly to the intended Google Ads account with **Read-only** access. The project must have the Ads API enabled and an appropriate production access level. No Cloud administrator role, domain-wide delegation, or user impersonation is needed for this flow. The current [Google Ads access-level documentation](https://developers.google.com/google-ads/api/docs/api-policy/access-levels) describes project-based access after the September 2026 retirement of developer tokens; this connector sends no developer token or manager login header. It supports direct account access, not manager-account routing.
+
+Storage uses a non-autoloaded AES-256-GCM encrypted option, with a random nonce and authenticated data bound to the customer and project. The key derives from WordPress salts. Salt rotation requires uploading the key again. The settings page never reads the stored private key back to the browser. Removing the connection deletes the local encrypted record; revoke the service-account key in Google Cloud to invalidate the credential itself. Deactivation revokes dashboard grants while retaining encrypted connection settings.
+
+For each report request, the server signs an RS256 JWT with a five-minute lifetime, the `adwords` scope, a fixed audience of `https://oauth2.googleapis.com/token`, and **no `sub` claim**. It exchanges the assertion for an access token held only for the current request. The private key is never sent to Google or the dashboard; the assertion and provider bearer are never returned to the dashboard, stored in options/transients, or intentionally logged. The broad provider OAuth scope does not itself guarantee read-only access: the service account's Google Ads role must remain Read-only.
+
+The only data endpoint is `POST https://googleads.googleapis.com/v26/customers/VALIDATED_ID/googleAds:search`. Request bodies contain one of three fixed SELECT queries for account metadata, account totals, or campaign metrics. No mutate method, custom GAQL, arbitrary URL, user-provided SQL, or manager impersonation is exposed. HTTP redirects are disabled, TLS is verified, and each request has a maximum four-second timeout within a shared 15-second report deadline. The report has at most eight network requests, five campaign pages, 2,000 retained campaigns, and a four-MiB provider response bound (32 KiB for OAuth). Google Search's 10,000-row pages are additionally constrained by retained-row and byte limits. Page tokens are validated and used only as request-body data on the same fixed endpoint.
+
+The response has `source: "google_ads"`, `connection`, `date_range`, `account`, `coverage`, `metrics`, `campaigns`, and `attribution`. `coverage.complete` describes campaign rows; `coverage.metrics_complete` independently describes account totals. Incomplete or failed pages must not be treated as a complete campaign list. Missing metrics remain null; unconfigured or unavailable connections never return demo or fabricated zero values. Provider errors are reduced to non-sensitive reasons such as `permission_required`, `reauthorization_required`, or `rate_limited`.
+
+Financial contract:
+
+- `cost_micros` is retained as a decimal integer string and divided by one million using string operations to produce the exact six-decimal `spend` value in the account currency.
+- `conversions` and `conversions_value` are Google Ads conversion metrics and may include non-purchase goals. They preserve signed adjustments and fractional values; they are not labeled purchases or WooCommerce revenue.
+- Conversion values follow the account's conversion-action and attribution settings and are reported by ad-interaction date. `all_conversions` is not added to them.
+- Account totals come from an independent account query, not a sum of a possibly truncated campaign list. Customer ID and currency must match the verified account context for each row.
+- This endpoint does not provide account cash balance, debt, invoice settlement, or a payment reconciliation.
+
+Before claiming a live connection, verify a genuine multipart upload, the intended service account and Read-only Ads role, correct approved project, authenticated report, and matching account/date/currency figures in Google Ads. Synthetic tests do not establish production access.
+
 ## Installation and live verification
 
 1. Review the plugin package and take the normal site backup before activation. Package the `medical-sleep-bridge` directory with the PHP entry point at its root; development tests do not need to be deployed.
@@ -179,11 +209,16 @@ The production WordPress/PHP/MySQL integration and concurrent exchange behavior 
 ```text
 php -l medical-sleep-bridge.php
 php -l includes/class-mscc-protocol.php
+php -l includes/class-mscc-meta.php
+php -l includes/class-mscc-google.php
 php tests/protocol-test.php
 php tests/bridge-test.php
 php tests/meta-test.php
+php tests/google-test.php
 ```
 
 The protocol tests use the RFC 7636 reference vector and test origin/redirect validation, PKCE downgrade rejection, strict bearer parsing, timezone/DST boundaries, maximum ranges, pagination, and exact minor-unit calculations. The bridge tests exercise grants, replay, session/password/capability revocation, expiry, storage hashes, method restrictions, sanitized fields, refund arithmetic, multi-currency exclusions, and incomplete summaries using deterministic WordPress/WooCommerce/database boundary doubles. They do not replace real WordPress or MySQL concurrency tests.
 
 The Meta tests use only synthetic credentials and WordPress/HTTP boundary doubles. They cover encryption and tamper rejection, admin/nonce/HTTPS guards, no credential readback, fixed-host/header-only requests, bounds and pagination, redacted provider errors, missing/duplicate/mismatched financial data, and separately complete account totals. PHP OpenSSL with AES-256-GCM is required for this suite and for saving provider credentials. These tests do not establish that a real Meta account is connected.
+
+The Google tests generate a synthetic RSA key and verify JWT signatures, no impersonation, encrypted storage and tamper rejection, genuine-upload/size guard failures, administrator/nonce/HTTPS guards, fixed OAuth/Search endpoints and GAQL, exact micros conversion, signed conversions, bounded pagination, and redacted errors. A successful real multipart upload and actual Google Ads authorization remain separate live acceptance checks. OpenSSL with RSA and AES-256-GCM is required.
