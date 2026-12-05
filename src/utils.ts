@@ -1,0 +1,6 @@
+import {useState} from 'react';
+export const number=(n:number)=>new Intl.NumberFormat('en-US',{maximumFractionDigits:0}).format(n);
+export const money=(n:number)=>`${number(n)} ر.س`;
+export const decimal=(n:number)=>new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(n);
+export function exportCsv(filename:string,headers:string[],rows:(string|number)[][]){const safe=(v:string|number)=>{let s=String(v);if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};const csv='\uFEFF'+[headers,...rows].map(r=>r.map(safe).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url)}
+export function useLocalState<T>(key:string,initial:T){const [value,setValue]=useState<T>(()=>{try{const saved=localStorage.getItem('ms-demo-'+key);return saved?JSON.parse(saved):initial}catch{return initial}});const update=(next:T|((prev:T)=>T))=>setValue(prev=>{const result=typeof next==='function'?(next as (prev:T)=>T)(prev):next;try{localStorage.setItem('ms-demo-'+key,JSON.stringify(result))}catch{/* demo state can remain in memory */}return result});return [value,update] as const}
