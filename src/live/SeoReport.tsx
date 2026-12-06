@@ -1,7 +1,8 @@
 import {useEffect,useState,useSyncExternalStore} from 'react';
 import {BookOpen,ExternalLink,LoaderCircle,Search,ShieldCheck} from 'lucide-react';
 import {Badge,Button,DataNote,EmptyState,Panel,StatCard} from '../ui';
-import {LiveClient,liveErrorMessage} from './client';
+import {liveErrorMessage} from './client';
+import type {ReadClient} from './client';
 import {LiveError} from './types';
 import type {LiveRange,ConnectionSnapshot} from './types';
 import {articleSuggestions,seoLabels,seoValue,seoViews} from './seo';
@@ -10,7 +11,7 @@ import './seo.css';
 
 type Loaded={connection:ConnectionSnapshot;key:string;data:Report|null;error:unknown};
 const states:Record<string,string>={not_configured:'لم يُضبط اتصال هذا المصدر بعد. لا توجد أرقام بديلة.',permission_required:'حساب التقارير يحتاج صلاحية قراءة لهذه الخاصية أو تفعيل واجهتها.',reauthorization_required:'يحتاج اتصال Google إلى إعادة تفويض.',unsupported:'Google لا يدعم مجموعة المقاييس والفلاتر المطلوبة لهذا التقرير.',unavailable:'تعذر الحصول على بيانات موثوقة الآن. جرّب التحديث لاحقاً.'};
-export default function SeoReport({client,range,refreshKey=0}:{client:LiveClient;range:LiveRange;refreshKey?:number}) {
+export default function SeoReport({client,range,refreshKey=0}:{client:ReadClient;range:LiveRange;refreshKey?:number}) {
   const connection=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot);
   const [view,setView]=useState<SeoView>('search:totals'),[page,setPage]=useState(1),[retry,setRetry]=useState(0),[loaded,setLoaded]=useState<Loaded|null>(null);
   const key=`${view}/${page}/${range.from}/${range.to}/${refreshKey}/${retry}`;

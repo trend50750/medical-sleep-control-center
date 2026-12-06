@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import {AlertCircle,ChevronLeft,ChevronRight,Clock3,Coins,Eye,Info,LoaderCircle,LockKeyhole,MousePointerClick,RefreshCw,ShieldCheck,Target,TrendingUp,Wallet} from 'lucide-react';
 import {Badge,Button,EmptyState,Panel,StatCard} from '../ui';
-import {LiveClient,liveErrorMessage} from './client';
+import {liveErrorMessage} from './client';
+import type {ReadClient} from './client';
 import {timestampLabel,validateRange} from './dates';
 import {googleChannelLabel,googleNumber,googleRatio,googleStatusLabel,selectGoogleCampaigns} from './google';
 import type {GoogleConnectionStatus,GoogleSummary} from './google';
@@ -9,7 +10,7 @@ import {LiveError} from './types';
 import type {ConnectionSnapshot,LiveRange} from './types';
 import './google.css';
 
-interface GoogleReportProps {client:LiveClient;range:LiveRange;refreshKey?:number}
+interface GoogleReportProps {client:ReadClient;range:LiveRange;refreshKey?:number}
 type Loaded={connection:ConnectionSnapshot;key:string;data:GoogleSummary|null;error:unknown|null};
 
 /** Uses only the existing live bearer. Never reads demo sessions, provider credentials or local snapshots. */

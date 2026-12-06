@@ -55,15 +55,41 @@ function parseToken(input:unknown):{accessToken:string;expiresIn:number;site:Liv
   return {accessToken,expiresIn,site:{url,name:text(s.name,300),timezone,currency:currency(s.currency)}};
 }
 
+/** Shared report validation; transports supply only authenticated JSON reads. */
+export abstract class ReportReader {
+  protected abstract get(endpoint:string,signal?:AbortSignal):Promise<unknown>;
+  async summary(range:LiveRange,signal?:AbortSignal):Promise<LiveSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseSummary(await this.get(`/summary?${new URLSearchParams(range as unknown as Record<string,string>)}`,signal));this.assertRange(data.date_range,range);return data}
+  async orders(range:LiveRange,page=1,signal?:AbortSignal):Promise<LiveOrders> {if(validateRange(range)||!Number.isSafeInteger(page)||page<1)throw new LiveError('bad_request');const params=new URLSearchParams({...range,page:String(page),page_size:'25'});const data=parseOrders(await this.get(`/orders?${params}`,signal));this.assertRange(data.date_range,range);return data}
+  async products(page=1,signal?:AbortSignal):Promise<LiveProducts> {if(!Number.isSafeInteger(page)||page<1)throw new LiveError('bad_request');return parseProducts(await this.get(`/products?page=${page}&page_size=25`,signal))}
+  async metaSummary(range:LiveRange,signal?:AbortSignal):Promise<MetaSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseMetaSummary(await this.get(`/meta/summary?${new URLSearchParams({...range})}`,signal));this.assertRange(data.date_range,range);return data}
+  async googleSummary(range:LiveRange,signal?:AbortSignal):Promise<GoogleSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseGoogleSummary(await this.get(`/google/summary?${new URLSearchParams({...range})}`,signal));this.assertRange(data.date_range,range);return data}
+  private assertRange(actual:LiveRange,requested:LiveRange):void {if(actual.from!==requested.from||actual.to!==requested.to)throw new LiveError('invalid_response')}
+  async snapSummary(range:LiveRange,signal?:AbortSignal):Promise<SnapSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseSnapSummary(await this.get(`/snap/summary?${new URLSearchParams({...range})}`,signal));this.assertRange(data.date_range,range);return data}
+  async seoReport(view:SeoView,range:LiveRange,page=1,signal?:AbortSignal):Promise<SeoReport> {
+    if(!seoViews.some(v=>v.id===view)||validateRange(range)||!Number.isSafeInteger(page)||page<1||page>9999)throw new LiveError('bad_request');
+    const [endpoint,kind]=view.split(':');
+    const params=new URLSearchParams(view==='articles'?{page:String(page)}:{...range,[endpoint==='search'?'dimension':'report']:kind});
+    const data=parseSeoReport(await this.get(`/seo/${endpoint}?${params}`,signal),view);
+    if(view!=='articles'&&(data.from!==range.from||data.to!==range.to))throw new LiveError('invalid_response');
+    return data;
+  }
+}
+
+/** Report components need no transport credentials or authorization methods. */
+export interface ReadClient extends Pick<ReportReader,'summary'|'orders'|'products'|'metaSummary'|'googleSummary'|'snapSummary'|'seoReport'> {
+  getSnapshot:()=>ConnectionSnapshot;
+  subscribe:(listener:()=>void)=>(()=>void);
+}
+
 /** This instance owns the bearer credential only in memory. Snapshots never contain it. */
-export class LiveClient {
+export class LiveClient extends ReportReader implements ReadClient {
   private token:string|null=null;
   private generation=0;
   private started=false;
   private timer:ReturnType<typeof setTimeout>|null=null;
   private snapshot:ConnectionSnapshot={status:'disconnected',site:null,expiresAt:null,error:null};
   private listeners=new Set<()=>void>();
-  constructor(private readonly fetchPort:typeof fetch=globalThis.fetch.bind(globalThis),private readonly now:()=>number=Date.now){}
+  constructor(private readonly fetchPort:typeof fetch=globalThis.fetch.bind(globalThis),private readonly now:()=>number=Date.now){super()}
   getSnapshot=():ConnectionSnapshot=>this.snapshot;
   subscribe=(listener:()=>void):(()=>void)=>{this.listeners.add(listener);return()=>this.listeners.delete(listener)};
   private publish(snapshot:ConnectionSnapshot):void {this.snapshot=snapshot;this.listeners.forEach(fn=>fn())}
@@ -94,7 +120,7 @@ export class LiveClient {
     }catch(error){const safe=error instanceof LiveError?error:new LiveError('invalid_response');if(generation===this.generation)this.clear(safe.code==='denied'||safe.code==='forbidden'?'denied':'error',safe.code);throw safe}
   }
   private credential():string {if(!this.token||this.snapshot.status!=='connected'||!this.snapshot.expiresAt||this.now()>=this.snapshot.expiresAt){if(this.token)this.expire();throw new LiveError('unauthorized')}return this.token}
-  private async get(endpoint:string,signal?:AbortSignal):Promise<unknown> {
+  protected async get(endpoint:string,signal?:AbortSignal):Promise<unknown> {
     const credential=this.credential(),generation=this.generation;
     const response=await this.raw(endpoint,{headers:{Authorization:`Bearer ${credential}`,Accept:'application/json'}},signal);
     if(generation!==this.generation)throw new LiveError('session_changed');
@@ -102,21 +128,8 @@ export class LiveClient {
     if(generation!==this.generation)throw new LiveError('session_changed');
     return data;
   }
-  async summary(range:LiveRange,signal?:AbortSignal):Promise<LiveSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseSummary(await this.get(`/summary?${new URLSearchParams(range as unknown as Record<string,string>)}`,signal));this.assertRange(data.date_range,range);return data}
-  async orders(range:LiveRange,page=1,signal?:AbortSignal):Promise<LiveOrders> {if(validateRange(range)||!Number.isSafeInteger(page)||page<1)throw new LiveError('bad_request');const params=new URLSearchParams({...range,page:String(page),page_size:'25'});const data=parseOrders(await this.get(`/orders?${params}`,signal));this.assertRange(data.date_range,range);return data}
-  async products(page=1,signal?:AbortSignal):Promise<LiveProducts> {if(!Number.isSafeInteger(page)||page<1)throw new LiveError('bad_request');return parseProducts(await this.get(`/products?page=${page}&page_size=25`,signal))}
-  async metaSummary(range:LiveRange,signal?:AbortSignal):Promise<MetaSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseMetaSummary(await this.get(`/meta/summary?${new URLSearchParams({...range})}`,signal));this.assertRange(data.date_range,range);return data}
-  async googleSummary(range:LiveRange,signal?:AbortSignal):Promise<GoogleSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseGoogleSummary(await this.get(`/google/summary?${new URLSearchParams({...range})}`,signal));this.assertRange(data.date_range,range);return data}
-  private assertRange(actual:LiveRange,requested:LiveRange):void {if(actual.from!==requested.from||actual.to!==requested.to)throw new LiveError('invalid_response')}
-  async snapSummary(range:LiveRange,signal?:AbortSignal):Promise<SnapSummary> {if(validateRange(range))throw new LiveError('bad_request');const data=parseSnapSummary(await this.get(`/snap/summary?${new URLSearchParams({...range})}`,signal));this.assertRange(data.date_range,range);return data}
-  async seoReport(view:SeoView,range:LiveRange,page=1,signal?:AbortSignal):Promise<SeoReport> {
-    if(!seoViews.some(v=>v.id===view)||validateRange(range)||!Number.isSafeInteger(page)||page<1||page>9999)throw new LiveError('bad_request');
-    const [endpoint,kind]=view.split(':');
-    const params=new URLSearchParams(view==='articles'?{page:String(page)}:{...range,[endpoint==='search'?'dimension':'report']:kind});
-    const data=parseSeoReport(await this.get(`/seo/${endpoint}?${params}`,signal),view);
-    if(view!=='articles'&&(data.from!==range.from||data.to!==range.to))throw new LiveError('invalid_response');
-    return data;
-  }
+  /** Component cleanup must not revoke a server session. Logout is explicit. */
+  dispose():void {this.clear();this.listeners.clear()}
   async disconnect():Promise<boolean> {
     const credential=this.token;this.clear();
     if(!credential)return true;

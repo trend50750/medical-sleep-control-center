@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
+    "build:production": "tsc -b && vite build --config vite.production.config.ts",
+    "preview:production": "vite preview --config vite.production.config.ts --host 127.0.0.1",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run"
   },

@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import {AlertCircle,BarChart3,ChevronLeft,ChevronRight,Clock3,Eye,Info,LoaderCircle,LockKeyhole,MousePointerClick,RefreshCw,ShieldCheck,ShoppingBag,Target,Wallet} from 'lucide-react';
 import {Badge,Button,EmptyState,Panel,StatCard} from '../ui';
-import {LiveClient,liveErrorMessage} from './client';
+import {liveErrorMessage} from './client';
+import type {ReadClient} from './client';
 import {timestampLabel,validateRange} from './dates';
 import {attributedRoas,clickThroughRate,metaNumber,metaObjectiveLabel} from './meta';
 import type {MetaConnectionStatus,MetaSummary} from './meta';
@@ -9,7 +10,7 @@ import {LiveError} from './types';
 import type {ConnectionSnapshot,LiveRange} from './types';
 import './meta.css';
 
-interface MetaReportProps {client:LiveClient;range:LiveRange;refreshKey?:number}
+interface MetaReportProps {client:ReadClient;range:LiveRange;refreshKey?:number}
 type Loaded={connection:ConnectionSnapshot;key:string;data:MetaSummary|null;error:unknown|null};
 
 /** Shares the existing in-memory read session. A demo login cannot request this report. */

@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import {AlertCircle,ChevronLeft,ChevronRight,Clock3,Eye,Info,LoaderCircle,LockKeyhole,MoveUp,RefreshCw,ShieldCheck,ShoppingBag,Target,Users,Wallet} from 'lucide-react';
 import {Badge,Button,EmptyState,Panel,StatCard} from '../ui';
-import {LiveClient,liveErrorMessage} from './client';
+import {liveErrorMessage} from './client';
+import type {ReadClient} from './client';
 import {timestampLabel,validateRange} from './dates';
 import {selectSnapCampaigns,snapFilterKey,snapNumber,snapObjectiveLabel,snapRatio,snapStatusLabel} from './snap';
 import type {SnapConnectionStatus,SnapSummary} from './snap';
@@ -9,7 +10,7 @@ import {LiveError} from './types';
 import type {ConnectionSnapshot,LiveRange} from './types';
 import './snap.css';
 
-interface SnapReportProps {client:LiveClient;range:LiveRange;refreshKey?:number}
+interface SnapReportProps {client:ReadClient;range:LiveRange;refreshKey?:number}
 type Loaded={connection:ConnectionSnapshot;key:string;data:SnapSummary|null;error:unknown|null};
 export default function SnapReport({client,range,refreshKey=0}:SnapReportProps){
   const connection=useSyncExternalStore(client.subscribe,client.getSnapshot,client.getSnapshot);

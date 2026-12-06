@@ -1,5 +1,25 @@
 # Read-only integration verification — 6 December 2026
 
+## Administrator subdomain 0.5.0 — local verification; hosting installation pending
+
+The fixed `dashboard.medicalsleep.com.sa` subdomain was created in Hostinger with document root `public_html/dashboard`. An anonymous HTTPS request succeeded with certificate validation enabled. The sibling `public_html/wp-load.php` was verified through the hosting file list. The only default subdomain file was moved reversibly outside the public web root before deployment preparation.
+
+Version 0.5.0 separates a protected production entry from the Pages demo and pilot. It uses the existing WordPress administrator login with a server-side, one-use PKCE/state exchange and a Secure/HttpOnly/SameSite=Lax host-only cookie. Sessions are capped at eight hours, one hour of inactivity and the original WordPress session expiration. Password, role and WordPress-session invalidation remain effective. Source configurations are bound to their individual grants. Reports are allowlisted, read-only, CSRF-protected and private/no-store; logout requires a confirmed database revocation.
+
+- Both production and Pages builds passed. All 144 frontend tests passed, including 26 cookie lifecycle tests. The production bundle excludes demo credentials, demo data/App, preview-return links, Pages origin and browser PKCE credentials.
+- PHP syntax checks passed. Protocol 50, bridge 80, Meta 68, Google 99, SEO 30 and dashboard 63 assertions passed (390 total). Database and WordPress boundaries use doubles.
+- Independent security review found a logout availability gap after local expiry or source denial. The fix retains only an in-memory logout credential while blocking all report reads, exposes explicit logout, and permits retries after a failed revocation. Focused tests passed and the fix was re-reviewed.
+- The locally served production UI rendered its disconnected/error state without private or demo values, and no console warnings/errors were observed. A static preview has no PHP API and does not verify real login.
+- The bridge ZIP contains only seven reviewed source/documentation files, SHA-256 `de40dc53a3479ca529632006d5f96a85c52817bfd7f88b3df2ad25203dd2424b`. The subdomain ZIP contains the protected build and four gateway files, SHA-256 `10f596725ae75072555edf2ada88bcceabcd6da3241331a372d2b7da2c5dbba1`. Neither contains provider credentials, private report snapshots or test data.
+
+Installation and authenticated Hostinger acceptance remain pending: anonymous API denial, direct `app.html`/`bootstrap.php` denial, cookie/no-store headers, normal login, refresh and continuity beyond ten minutes, actual report reads, and logout followed by 401 must be observed before claiming deployment complete.
+
+## Purchase receipt follow-up and remaining providers
+
+A fresh same-day GA4 Exploration filtered the two prior controlled test transaction identifiers. It confirmed one ecommerce purchase for the Preview test; the later outside-Preview transaction did not appear. The property has one Internal Traffic filter in Testing state and no active Developer Traffic exclusion in the inspected filter table. These observations do not establish why the second event was absent. No old order was replayed or processed-order flag cleared.
+
+TikTok's developer profile was rejected because the country did not match the brand's operation. The country was corrected to Saudi Arabia and resubmitted; the provider UI confirmed the profile is under review. This is not an approved app or a live report connection. Snapchat remains an unconnected draft. Candidate content and operational Sheets were identified, but no service-account grants or ingestion were activated; the older operational workbook must not be added to WooCommerce revenue without explicit reconciliation.
+
 ## Local verification — 0.3.0 baseline
 
 - Separate `#/live` workspace: WordPress authorization, summary, redacted orders, products, date filters, pagination, logout, source status, and optional Meta/Google report views.

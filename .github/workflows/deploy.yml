@@ -39,13 +39,20 @@ jobs:
           php -l server/wordpress/medical-sleep-bridge/includes/class-mscc-meta.php
           php -l server/wordpress/medical-sleep-bridge/includes/class-mscc-google.php
           php -l server/wordpress/medical-sleep-bridge/includes/class-mscc-seo.php
+          php -l server/wordpress/medical-sleep-bridge/includes/class-mscc-dashboard.php
+          php -l server/subdomain/index.php
+          php -l server/subdomain/api.php
+          php -l server/subdomain/bootstrap.php
           php server/wordpress/medical-sleep-bridge/tests/protocol-test.php
           php server/wordpress/medical-sleep-bridge/tests/bridge-test.php
           php server/wordpress/medical-sleep-bridge/tests/meta-test.php
           php server/wordpress/medical-sleep-bridge/tests/google-test.php
           php server/wordpress/medical-sleep-bridge/tests/seo-test.php
+          php server/wordpress/medical-sleep-bridge/tests/dashboard-test.php
       - name: Build and type check
         run: npm run build
+      - name: Build protected subdomain frontend
+        run: npm run build:production
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload website

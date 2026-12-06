@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Medical Sleep Read-only Bridge
  * Description: Restricted, short-lived read-only access for the Medical Sleep dashboard. No customer contact data is returned.
- * Version: 0.4.0
+ * Version: 0.5.0
  * Requires at least: 6.4
  * Requires PHP: 7.4
  * Author: Medical Sleep
@@ -12,6 +12,7 @@ require_once __DIR__ . '/includes/class-mscc-protocol.php';
 require_once __DIR__ . '/includes/class-mscc-meta.php';
 require_once __DIR__ . '/includes/class-mscc-google.php';
 require_once __DIR__ . '/includes/class-mscc-seo.php';
+require_once __DIR__ . '/includes/class-mscc-dashboard.php';
 
 final class MSCC_Bridge {
     const NAMESPACE = 'mscc/v1';
@@ -129,6 +130,11 @@ final class MSCC_Bridge {
         $session = $sessions[$payload['session_hash']];
         $expiration = is_int($session) ? $session : (isset($session['expiration']) ? (int) $session['expiration'] : 0);
         return $expiration > time();
+    }
+
+    /** Server-side gateway only; no REST endpoint exposes this operation. */
+    public static function dashboard_binding_valid($payload) {
+        return is_array($payload) && self::binding_valid($payload);
     }
 
     private static function save_secret($kind, $payload, $ttl) {
@@ -389,3 +395,4 @@ MSCC_Bridge::boot();
 MSCC_Meta::boot();
 MSCC_Google::boot();
 MSCC_SEO::boot();
+MSCC_Dashboard::boot();
