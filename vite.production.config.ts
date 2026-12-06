@@ -7,5 +7,5 @@ export default defineConfig({
   base:'./',
   define:{__MSCC_ADMIN_BUILD__:'true'},
   resolve:{alias:[{find:'./session-navigation',replacement:fileURLToPath(new URL('./src/live/production-navigation.ts',import.meta.url))}]},
-  build:{outDir:'dist-production',rollupOptions:{input:'app.html'}},
+  build:{assetsInlineLimit:0,outDir:'dist-production',rollupOptions:{input:'app.html'}},
 });
